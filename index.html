@@ -35,7 +35,7 @@
   @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;}}
   html{-webkit-text-size-adjust:100%;}
   body{
-    margin:0;background:var(--bg);color:var(--ink);
+    margin:0;background:var(--bg);color:var(--ink);position:relative;
     font-family:var(--sans);font-size:15px;line-height:1.55;
     -webkit-font-smoothing:antialiased;
     padding:14px;
@@ -48,8 +48,8 @@
      drawn underneath is simply never seen. pointer-events:none keeps the
      slider and links clickable through it. */
   #gl{position:sticky;top:0;display:block;width:100%;height:100vh;margin-bottom:-100vh;z-index:3;pointer-events:none;}
-  /* starfield behind the cards: fixed, drawn once per size, gentle twinkle */
-  #stars{position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none;}
+  /* sparkles over the empty parts of the page; text, images and the 3D stages are kept clear */
+  #stars{position:absolute;left:0;top:0;width:100%;z-index:4;pointer-events:none;}
   .shell{position:relative;z-index:1;max-width:1420px;margin:0 auto;}
 
   .card{
@@ -599,42 +599,62 @@
 </div>
 
 <script>
-/* Night sky behind the bento. A few hundred stars, most tiny, a few big with a
-   soft halo. They twinkle slowly; with prefers-reduced-motion they stay still. */
+/* Sparkles. Four pointed stars, a few six pointed, scattered over the parts of
+   the page that hold no text, picture or 3D scene. Positions come from a
+   seeded grid so they stay put across reloads and small layout shifts. */
 (function(){
   var cv=document.getElementById("stars"); if(!cv) return;
-  var ctx=cv.getContext("2d"), stars=[], W=0, H=0, dpr=1, raf=0;
+  var ctx=cv.getContext("2d"), stars=[], W=0, H=0, dpr=1, raf=0, rects=[];
   var still=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  function rnd(a,b){ return a+Math.random()*(b-a); }
+  var CELL=135, PAD=14;
+  function hash(i,j,k){ var h=(i*73856093)^(j*19349663)^(k*83492791); h=(h^(h>>>13))*1274126177; return ((h^(h>>>16))>>>0)/4294967296; }
+  function textRects(){
+    var out=[], seen=[];
+    var walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT,{acceptNode:function(n){ return /\S/.test(n.data)?NodeFilter.FILTER_ACCEPT:NodeFilter.FILTER_REJECT; }});
+    var n; while((n=walker.nextNode())){ var el=n.parentElement; if(!el||seen.indexOf(el)>=0) continue; seen.push(el);
+      if(el.closest("script,style,#stars,.em-bar")) continue; var r=el.getBoundingClientRect(); if(r.width&&r.height) out.push(r); }
+    [].forEach.call(document.querySelectorAll("img,canvas,iframe,video,button,input,.stage-slot,.stage-tip,.ctl,.links,.tags,.strip-nav,.yt"),function(el){
+      if(el.id==="stars"||el.id==="gl") return; var r=el.getBoundingClientRect(); if(r.width&&r.height) out.push(r); });
+    var sy=window.scrollY, sx=window.scrollX;
+    return out.map(function(r){ return {l:r.left+sx-PAD,t:r.top+sy-PAD,r:r.right+sx+PAD,b:r.bottom+sy+PAD}; });
+  }
+  function clear(x,y,m){ for(var i=0;i<rects.length;i++){ var q=rects[i]; if(x+m>q.l&&x-m<q.r&&y+m>q.t&&y-m<q.b) return false; } return true; }
   function seed(){
-    stars=[]; var n=Math.round(W*H/5200);
-    for(var i=0;i<n;i++){
-      var u=Math.random(), r=u<0.72?rnd(0.45,0.95):u<0.95?rnd(1.0,1.6):rnd(1.9,2.9);
-      var tint=Math.random();
-      stars.push({x:Math.random()*W,y:Math.random()*H,r:r,
-        a:r>1.8?rnd(0.7,1):rnd(0.28,0.8), ph:Math.random()*Math.PI*2, sp:rnd(0.25,0.9),
-        c:tint<0.72?"255,255,255":tint<0.88?"200,210,255":"255,232,200"});
+    stars=[]; rects=textRects();
+    var cols=Math.ceil(W/CELL), rows=Math.ceil(H/CELL);
+    for(var j=0;j<rows;j++) for(var i=0;i<cols;i++){
+      if(hash(i,j,1)>0.7) continue;                        // skip some cells so it is not a grid
+      var x=(i+0.1+0.8*hash(i,j,2))*CELL, y=(j+0.1+0.8*hash(i,j,3))*CELL;
+      var u=hash(i,j,4), R=u<0.6?4+4*hash(i,j,5):u<0.92?8+5*hash(i,j,5):13+6*hash(i,j,5);
+      if(x>W-6||y>H-6||!clear(x,y,R+4)) continue;
+      stars.push({x:x,y:y,R:R,six:hash(i,j,6)<0.18,a:0.45+0.5*hash(i,j,7),ph:hash(i,j,8)*6.283,sp:0.3+0.7*hash(i,j,9),rot:hash(i,j,10)*0.5});
     }
   }
-  function fit(){
-    dpr=Math.min(window.devicePixelRatio||1,2); W=window.innerWidth; H=window.innerHeight;
-    cv.width=Math.round(W*dpr); cv.height=Math.round(H*dpr); ctx.setTransform(dpr,0,0,dpr,0,0);
-    seed(); draw(0);
+  function star(x,y,R,six,rot){
+    var pts=six?6:4, inner=six?0.5:0.24, k; ctx.beginPath();
+    for(k=0;k<pts*2;k++){ var ang=rot+k*Math.PI/pts-Math.PI/2, rr=(k%2?inner:1)*R; var px=x+Math.cos(ang)*rr, py=y+Math.sin(ang)*rr; k?ctx.lineTo(px,py):ctx.moveTo(px,py); }
+    ctx.closePath(); ctx.fill();
   }
   function draw(t){
     ctx.clearRect(0,0,W,H);
     for(var i=0;i<stars.length;i++){
-      var s=stars[i], a=still?s.a:s.a*(0.72+0.28*Math.sin(s.ph+t*0.001*s.sp));
-      if(s.r>1.8){
-        var g=ctx.createRadialGradient(s.x,s.y,0,s.x,s.y,s.r*4);
-        g.addColorStop(0,"rgba("+s.c+","+(a*0.35).toFixed(3)+")"); g.addColorStop(1,"rgba("+s.c+",0)");
-        ctx.fillStyle=g; ctx.beginPath(); ctx.arc(s.x,s.y,s.r*4,0,Math.PI*2); ctx.fill();
-      }
-      ctx.fillStyle="rgba("+s.c+","+a.toFixed(3)+")"; ctx.beginPath(); ctx.arc(s.x,s.y,s.r,0,Math.PI*2); ctx.fill();
+      var s=stars[i], a=still?s.a:s.a*(0.7+0.3*Math.sin(s.ph+t*0.0012*s.sp));
+      if(s.R>12){ var g=ctx.createRadialGradient(s.x,s.y,0,s.x,s.y,s.R*1.6); g.addColorStop(0,"rgba(255,255,255,"+(a*0.28).toFixed(3)+")"); g.addColorStop(1,"rgba(255,255,255,0)");
+        ctx.fillStyle=g; ctx.beginPath(); ctx.arc(s.x,s.y,s.R*1.6,0,6.283); ctx.fill(); }
+      ctx.fillStyle="rgba(255,255,255,"+a.toFixed(3)+")"; star(s.x,s.y,s.R,s.six,s.rot);
     }
   }
+  function fit(){
+    dpr=Math.min(window.devicePixelRatio||1,2); W=document.documentElement.clientWidth; H=document.documentElement.scrollHeight;
+    cv.style.height=H+"px"; cv.width=Math.round(W*dpr); cv.height=Math.round(H*dpr); ctx.setTransform(dpr,0,0,dpr,0,0);
+    seed(); draw(0);
+  }
   function loop(t){ draw(t); raf=requestAnimationFrame(loop); }
-  var rt; window.addEventListener("resize",function(){ clearTimeout(rt); rt=setTimeout(fit,120); });
+  var rt; function refit(){ clearTimeout(rt); rt=setTimeout(fit,150); }
+  window.addEventListener("resize",refit);
+  if(window.ResizeObserver) new ResizeObserver(refit).observe(document.body);
+  if(document.fonts&&document.fonts.ready) document.fonts.ready.then(refit);
+  window.addEventListener("load",refit);
   document.addEventListener("visibilitychange",function(){ if(still) return; if(document.hidden){ cancelAnimationFrame(raf); raf=0; } else if(!raf) raf=requestAnimationFrame(loop); });
   fit(); if(!still) raf=requestAnimationFrame(loop);
 })();
