@@ -959,16 +959,14 @@
     setTimeout(function(){ if(!done){ done=true; cb(!!(window.YT&&window.YT.Player)); } },6000);
     document.head.appendChild(sc);
   }
-  function ytPlay(i){
-    idx=i; label();
-    if(ready) yt.loadVideoById(ids[idx]);
-  }
-  function ytNext(){ var n=idx, tries=0; do { n=(n+1)%ids.length; tries++; } while(!ids[n] && tries<ids.length); ytPlay(n); }
-  function ytStart(i){
-    box.hidden=false;
-    if(yt){ on=true; if(i!==undefined) ytPlay(i); else yt.playVideo(); label(); return; }
-    on=true; idx=(i!==undefined)?i:idx; label();
-    yt=new YT.Player("yt-player",{ videoId: ids[idx], playerVars:{ rel:0, playsinline:1, modestbranding:1 },
+  /* A fresh player for every track. loadVideoById keeps the previous video's
+     title bar and captions showing inside the embed, so the old player is
+     destroyed and a new one built on the new video id. */
+  function ytBuild(){
+    if(yt){ try{ yt.destroy(); }catch(e){} yt=null; }
+    ready=false;
+    var host=document.createElement("div"); host.id="yt-player"; box.innerHTML=""; box.appendChild(host);
+    yt=new YT.Player("yt-player",{ videoId: ids[idx], playerVars:{ rel:0, playsinline:1, modestbranding:1, autoplay:1 },
       events:{
         onReady:function(){ ready=true; yt.playVideo(); },
         onStateChange:function(e){
@@ -978,6 +976,13 @@
         },
         onError:function(){ ytNext(); }          // embedding disabled or removed: skip it
       }});
+  }
+  function ytPlay(i){ idx=i; on=true; label(); ytBuild(); }
+  function ytNext(){ var n=idx, tries=0; do { n=(n+1)%ids.length; tries++; } while(!ids[n] && tries<ids.length); ytPlay(n); }
+  function ytStart(i){
+    box.hidden=false;
+    if(yt && (i===undefined || i===idx)){ on=true; if(ready) yt.playVideo(); label(); return; }
+    ytPlay(i!==undefined?i:idx);
   }
   function ytStop(){ if(yt&&ready) yt.pauseVideo(); on=false; label(); }
 
