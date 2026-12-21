@@ -35,7 +35,7 @@
   @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;}}
   html{-webkit-text-size-adjust:100%;}
   body{
-    margin:0 auto;max-width:1400px;background:var(--bg);color:var(--ink);position:relative;
+    margin:0;background:var(--bg);color:var(--ink);
     font-family:var(--sans);font-size:15px;line-height:1.55;
     -webkit-font-smoothing:antialiased;
     padding:14px;
@@ -48,13 +48,10 @@
      drawn underneath is simply never seen. pointer-events:none keeps the
      slider and links clickable through it. */
   #gl{position:sticky;top:0;display:block;width:100%;height:100vh;margin-bottom:-100vh;z-index:3;pointer-events:none;}
-  /* night sky behind everything; the frosted cards blur it into soft glows */
-  #stars{position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none;}
   .shell{position:relative;z-index:1;max-width:1420px;margin:0 auto;}
 
   .card{
-    background:rgba(13,14,16,.74);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
-    border:1px solid var(--line);border-radius:var(--r);
+    background:var(--card);border:1px solid var(--line);border-radius:var(--r);
     padding:26px;position:relative;overflow:hidden;
   }
   .top{display:grid;grid-template-columns:minmax(0,4.1fr) minmax(0,5fr) minmax(0,3.1fr);gap:14px;}
@@ -320,7 +317,6 @@
   }
 </style>
 
-<canvas id="stars" aria-hidden="true"></canvas>
 <canvas id="gl" aria-hidden="true"></canvas>
 
 <div class="shell">
@@ -599,118 +595,6 @@
   </footer>
 </div>
 
-<script>
-/* Night sky behind the bento, drawn the way illustrators draw one: a dust of
-   faint distant points, and over it glowing four-ray sparkles with thin tapered
-   rays, each stretched a little along its own axis, tilted at its own angle and
-   wrapped in a soft halo. Each sparkle is pre-rendered once (with its blur) and
-   stamped each frame with a slow breathing brightness. Positions come from a
-   seeded grid so the sky stays the same across reloads. */
-(function(){
-  var cv=document.getElementById("stars"); if(!cv) return;
-  var ctx=cv.getContext("2d"), W=0, H=0, dpr=1, raf=0, dust=null, sparks=[], sand=[], streams=[], meteors=[], lastT=0, nextMeteor=2500;
-  var GOLD=["255,214,112","255,198,74","255,236,170","255,224,140","246,190,90"];
-  var still=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  var TINTS=["255,255,255","214,226,255","226,214,255","255,222,236","255,236,206","206,240,255"];
-  function hash(i,j,k){ var h=(i*73856093)^(j*19349663)^(k*83492791); h=(h^(h>>>13))*1274126177; return ((h^(h>>>16))>>>0)/4294967296; }
-  function sprite(R,stretch,tint,glow){
-    var pad=Math.ceil(R*(glow?2.7:1.4)), S=Math.ceil((R*stretch+pad)*2), c=document.createElement("canvas");
-    c.width=c.height=Math.ceil(S*dpr); var g=c.getContext("2d"); g.scale(dpr,dpr); g.translate(S/2,S/2);
-    if(glow){ var h=g.createRadialGradient(0,0,0,0,0,R*2.5); h.addColorStop(0,"rgba("+tint+",.55)"); h.addColorStop(.3,"rgba("+tint+",.16)"); h.addColorStop(1,"rgba("+tint+",0)");
-      g.fillStyle=h; g.beginPath(); g.arc(0,0,R*2.5,0,6.283); g.fill(); }
-    g.save(); g.scale(1,stretch);
-    var ray=function(mul,inner,alpha,blur){ g.shadowColor="rgba("+tint+","+alpha+")"; g.shadowBlur=blur; g.fillStyle="rgba("+tint+","+alpha+")";
-      g.beginPath(); for(var k=0;k<4;k++){ var a0=k*Math.PI/2-Math.PI/2, a1=a0+Math.PI/4, a2=a0+Math.PI/2;
-        var tx=Math.cos(a0)*R*mul, ty=Math.sin(a0)*R*mul, ix=Math.cos(a1)*R*inner, iy=Math.sin(a1)*R*inner, nx=Math.cos(a2)*R*mul, ny=Math.sin(a2)*R*mul;
-        if(!k) g.moveTo(tx,ty); g.quadraticCurveTo(ix,iy,nx,ny); } g.closePath(); g.fill(); };
-    ray(1,0.035,0.6,R*0.8);          // soft outer rays, very thin
-    ray(0.82,0.03,1,R*0.2);          // crisp core rays
-    g.restore();
-    g.shadowBlur=0; g.fillStyle="rgba(255,255,255,.95)"; g.beginPath(); g.arc(0,0,Math.max(0.9,R*0.14),0,6.283); g.fill();
-    return {c:c,S:S};
-  }
-  function seed(){
-    sparks=[]; var CELL=170, cols=Math.ceil(W/CELL), rows=Math.ceil(H/CELL);
-    for(var j=0;j<rows;j++) for(var i=0;i<cols;i++){
-      if(hash(i,j,1)>0.78) continue;
-      var u=hash(i,j,4), R=u<0.5?5+4*hash(i,j,5):u<0.86?9+6*hash(i,j,5):16+10*hash(i,j,5);
-      var tint=TINTS[Math.floor(hash(i,j,6)*TINTS.length)], stretch=1.3+1.3*hash(i,j,7);
-      sparks.push({x:(i+0.08+0.84*hash(i,j,2))*CELL, y:(j+0.08+0.84*hash(i,j,3))*CELL, rot:hash(i,j,8)*Math.PI,
-        a:R>15?1:0.65+0.35*hash(i,j,9), ph:hash(i,j,10)*6.283, sp:0.25+0.6*hash(i,j,11), sp2:sprite(R,stretch,tint,R>8)});
-    }
-    // distant dust: many faint soft points
-    dust=document.createElement("canvas"); dust.width=cv.width; dust.height=cv.height; var d=dust.getContext("2d"); d.scale(dpr,dpr);
-    var n=Math.round(W*H/7000);
-    for(var k=0;k<n;k++){ var x=hash(k,7,1)*W, y=hash(k,7,2)*H, r=0.5+1.1*hash(k,7,3), al=0.12+0.4*hash(k,7,4), t=TINTS[Math.floor(hash(k,7,5)*TINTS.length)];
-      d.shadowColor="rgba("+t+","+al+")"; d.shadowBlur=r*2.2; d.fillStyle="rgba("+t+","+al+")"; d.beginPath(); d.arc(x,y,r,0,6.283); d.fill(); }
-    seedSand();
-  }
-  /* Gold sand: a slow curtain of glitter falling through three loose streams.
-     Near flakes are crisp little four-ray glints, far ones soft blurred motes;
-     each flake catches the light now and then and flashes. */
-  var flakeSprites={};
-  function flake(kind,tint,r){
-    var key=kind+tint+r; if(flakeSprites[key]) return flakeSprites[key];
-    var S=Math.ceil(r*8), c=document.createElement("canvas"); c.width=c.height=Math.ceil(S*dpr); var g=c.getContext("2d"); g.scale(dpr,dpr); g.translate(S/2,S/2);
-    var h=g.createRadialGradient(0,0,0,0,0,r*3.2); h.addColorStop(0,"rgba("+tint+",.5)"); h.addColorStop(1,"rgba("+tint+",0)"); g.fillStyle=h; g.beginPath(); g.arc(0,0,r*3.2,0,6.283); g.fill();
-    if(kind==="glint"){ g.fillStyle="rgba("+tint+",1)"; g.shadowColor="rgba("+tint+",.9)"; g.shadowBlur=r*1.2; g.beginPath();
-      for(var k=0;k<4;k++){ var a0=k*Math.PI/2-Math.PI/2, a1=a0+Math.PI/4, a2=a0+Math.PI/2, L=r*2.6; if(!k) g.moveTo(Math.cos(a0)*L,Math.sin(a0)*L); g.quadraticCurveTo(Math.cos(a1)*r*0.16,Math.sin(a1)*r*0.16,Math.cos(a2)*L,Math.sin(a2)*L); }
-      g.closePath(); g.fill(); g.shadowBlur=0; g.fillStyle="rgba(255,250,230,1)"; g.beginPath(); g.arc(0,0,r*0.45,0,6.283); g.fill(); }
-    else { g.shadowColor="rgba("+tint+",.9)"; g.shadowBlur=kind==="far"?r*3:r*0.8; g.fillStyle="rgba("+tint+",1)"; g.beginPath(); g.arc(0,0,r,0,6.283); g.fill(); }
-    return (flakeSprites[key]={c:c,S:S});
-  }
-  function seedSand(){
-    sand=[]; streams=[]; meteors=[]; flakeSprites={};
-    // streams sit in the open sky beside the bento when there is any, plus one through the middle
-    var side=Math.max(0,(W-Math.min(W,1400))/2), xs=side>60?[side*0.5,W*0.5,W-side*0.5]:(W>900?[W*0.2,W*0.52,W*0.84]:[W*0.24,W*0.74]);
-    for(var k=0;k<xs.length;k++) streams.push({x:xs[k], w:(side>60&&k!==1?side*0.5:70+90*hash(k,9,2)), drift:(hash(k,9,3)-0.5)*(side>60&&k!==1?4:14), ph:hash(k,9,4)*6.283});
-    var ns=streams.length;
-    var n=Math.round(W*H/5200);
-    for(var i=0;i<n;i++){
-      var st=streams[i%ns], depth=hash(i,8,1), kind=depth<0.42?"far":depth<0.86?"near":"glint";
-      var r=kind==="far"?0.7+0.9*hash(i,8,2):kind==="near"?0.6+0.7*hash(i,8,2):0.9+0.8*hash(i,8,2);
-      var g=hash(i,8,3), off=(g+hash(i,8,4)+hash(i,8,5)-1.5)*st.w;           // bell shaped spread around the stream
-      sand.push({s:st,off:off,y:hash(i,8,6)*H,vy:(kind==="far"?9:kind==="near"?16:22)+14*hash(i,8,7),sw:6+18*hash(i,8,8),sph:hash(i,8,9)*6.283,ssp:0.4+0.6*hash(i,8,10),
-        a:kind==="far"?0.25+0.3*hash(i,8,11):0.5+0.4*hash(i,8,11),fph:hash(i,8,12)*6.283,fsp:1.2+2.5*hash(i,8,13),rot:hash(i,8,14)*6.283,
-        sp:flake(kind,GOLD[Math.floor(hash(i,8,15)*GOLD.length)],r)});
-    }
-  }
-  function spawnMeteor(){ var x=W*(0.1+0.8*Math.random()); meteors.push({x:x,y:-40,vx:(Math.random()-0.5)*40,vy:260+160*Math.random(),len:90+80*Math.random(),life:0,tint:GOLD[Math.floor(Math.random()*GOLD.length)]}); }
-  function drawSand(t,dt){
-    var sec=dt/1000;
-    for(var i=0;i<sand.length;i++){ var f=sand[i];
-      f.y+=f.vy*sec; if(f.y>H+12){ f.y=-12; }
-      var sx=f.s.x+Math.sin(t*0.00012+f.s.ph)*f.s.drift*6+f.off+Math.sin(t*0.001*f.ssp+f.sph)*f.sw;
-      var flash=Math.max(0,Math.sin(t*0.001*f.fsp+f.fph)); flash=flash*flash*flash;        // short bright glints
-      ctx.globalAlpha=Math.min(1,f.a*(0.75+0.25*Math.sin(t*0.002+f.sph))+flash*0.6);
-      ctx.save(); ctx.translate(sx,f.y); ctx.rotate(f.rot+t*0.0004); var sc=1+flash*0.5; ctx.drawImage(f.sp.c,-f.sp.S/2*sc,-f.sp.S/2*sc,f.sp.S*sc,f.sp.S*sc); ctx.restore(); }
-    // golden meteors: a bright head with a tapering tail, falling top to bottom
-    nextMeteor-=dt; if(nextMeteor<=0){ spawnMeteor(); nextMeteor=3500+6000*Math.random(); }
-    for(var m=meteors.length-1;m>=0;m--){ var q=meteors[m]; q.x+=q.vx*sec; q.y+=q.vy*sec; q.life+=sec; if(q.y>H+q.len){ meteors.splice(m,1); continue; }
-      var L=Math.hypot(q.vx,q.vy), ux=q.vx/L, uy=q.vy/L, tx=q.x-ux*q.len, ty=q.y-uy*q.len, fade=Math.min(1,q.life*2);
-      var gr=ctx.createLinearGradient(tx,ty,q.x,q.y); gr.addColorStop(0,"rgba("+q.tint+",0)"); gr.addColorStop(0.7,"rgba("+q.tint+",0.35)"); gr.addColorStop(1,"rgba(255,250,230,0.95)");
-      ctx.globalAlpha=fade; ctx.strokeStyle=gr; ctx.lineWidth=2.2; ctx.lineCap="round"; ctx.beginPath(); ctx.moveTo(tx,ty); ctx.lineTo(q.x,q.y); ctx.stroke();
-      var hg=ctx.createRadialGradient(q.x,q.y,0,q.x,q.y,14); hg.addColorStop(0,"rgba(255,250,230,0.9)"); hg.addColorStop(0.3,"rgba("+q.tint+",0.45)"); hg.addColorStop(1,"rgba("+q.tint+",0)");
-      ctx.fillStyle=hg; ctx.beginPath(); ctx.arc(q.x,q.y,14,0,6.283); ctx.fill(); }
-    ctx.globalAlpha=1;
-  }
-  function draw(t){
-    ctx.setTransform(1,0,0,1,0,0); ctx.clearRect(0,0,cv.width,cv.height); ctx.drawImage(dust,0,0); ctx.setTransform(dpr,0,0,dpr,0,0);
-    for(var i=0;i<sparks.length;i++){ var s=sparks[i], a=still?s.a:s.a*(0.62+0.38*Math.sin(s.ph+t*0.0011*s.sp));
-      ctx.globalAlpha=a; ctx.save(); ctx.translate(s.x,s.y); ctx.rotate(s.rot); ctx.drawImage(s.sp2.c,-s.sp2.S/2,-s.sp2.S/2,s.sp2.S,s.sp2.S); ctx.restore(); }
-    ctx.globalAlpha=1;
-    var dt=lastT?Math.min(50,t-lastT):0; lastT=t; drawSand(t,still?0:dt);
-  }
-  function fit(){
-    dpr=Math.min(window.devicePixelRatio||1,2); W=window.innerWidth; H=window.innerHeight;
-    cv.width=Math.round(W*dpr); cv.height=Math.round(H*dpr); seed(); draw(0);
-  }
-  function loop(t){ draw(t); raf=requestAnimationFrame(loop); }
-  var rt; window.addEventListener("resize",function(){ clearTimeout(rt); rt=setTimeout(fit,150); });
-  document.addEventListener("visibilitychange",function(){ if(still) return; if(document.hidden){ cancelAnimationFrame(raf); raf=0; } else if(!raf) raf=requestAnimationFrame(loop); });
-  fit(); if(!still) raf=requestAnimationFrame(loop);
-})();
-</script>
 <script src="assets/js/three.min.js"></script>
 <script>
 /* ======================================================================
